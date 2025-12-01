@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>黒板メーカー（日時保存・比率維持・サイズ調整）</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Yomogi&display=swap" rel="stylesheet">
+
+    <style>
+        /* ========================================================= */
+        /* 基本スタイル */
+        /* ========================================================= */
+        * { box-sizing: border-box; }
+        body {
+            font-family: "Helvetica Neue", Arial, sans-serif;
+            background-color: #222;
+            color: #eee;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* ========================================================= */
+        /* 1. 固定ヘッダー（黒板エリア） */
+        /* ========================================================= */
+        .fixed-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            z-index: 1000;
+            background-color: #222; 
+            padding: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            /* プレビューサイズの最大値を制御する変数（JSで更新される） */
+            --preview-max-width: 650px; 
+            /* 操作パネルの最大幅と合わせる */
+        }
+        
+        h1 { 
+            margin: 0 0 5px 0; 
+            font-size: 1.4rem; 
+            text-align: center; 
+        }
+
+        /* ========================================================= */
+        /* 2. キャンバスエリア（比率維持） */
+        /* ========================================================= */
+        .canvas-area {
+            /* JSで制御される変数を使用して最大幅を決定 */
+            width: auto;
+            max-width: var(--preview-max-width); 
+            height: auto;
+            max-height: 45vh; /* 画面の高さの45%を超えないように制限 */
+            
+            border: 2px solid #555;
+            background-color: #333;
+            background-image:
+                linear-gradient(45deg, #444 25%, transparent 25%),
+                linear-gradient(-45deg, #444 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #444 75%),
+                linear-gradient(-45deg, transparent 75%, #444 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 5px;
+        }
+
+        canvas {
+            /* 常に親要素（.canvas-area）のサイズに合わせ、比率を維持 */
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;      
+            height: auto;     
+            display: block;
+            box-shadow: 0 5px 10px rgba(0,0,0,0.5);
+            background-color: #2b452b;
+        }
+
+        /* ========================================================= */
+        /* 3. スクロールするコンテンツ（操作パネル） */
+        /* ========================================================= */
+        .scrollable-content {
+            /* JSでpadding-topを制御 */
+            padding-top: 400px; 
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            padding-bottom: 50px;
+            padding-left: 10px; 
+            padding-right: 10px;
+        }
+        
+        .controls {
+            width: 100%; 
+            max-width: 650px; /* 操作パネルの最大幅は固定 */
+            flex-shrink: 0;      
+            background: #444;
+            padding: 15px; 
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* ========================================================= */
+        /* UIパーツ */
+        /* ========================================================= */
+        label { display: block; margin-bottom: 5px; font-size: 0.9rem; color: #ddd; font-weight: bold; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+        textarea { width: 100%; height: 100px; padding: 10px; font-size: 16px; border-radius: 4px; border: none; background-color: #333; color: #eee; }
+        select { width: 100%; padding: 10px; font-size: 1rem; border-radius: 4px; border: none; background-color: #333; color: #eee; -webkit-appearance: none; appearance: none; }
+        
+        .align-options, .style-options, .bg-select-group, .char-select-group { 
+            background: #555; 
+            padding: 8px; 
+            border-radius: 6px; 
+        }
+
+        .align-options { display: flex; gap: 5px; }
+        .align-options label { 
+            flex: 1; text-align: center; 
+            background: #666; 
+            border-radius: 4px; 
+            cursor: pointer; 
+            padding: 10px 5px; 
+            font-weight: normal; 
+            margin: 0; 
+        }
+        .align-options input { display: none; }
+        .align-options input:checked + span { 
+            color: #fff; 
+            font-weight: bold; 
+            background: #4CAF50; 
+            border-radius: 4px;
+            display: block;
+        }
+        .align-options input:checked + span:after { content: ' ✓'; }
+
+        .style-options { display: flex; flex-wrap: wrap; gap: 8px; }
+        .style-label { 
+            text-align: center; 
+            background: #666; 
+            border-radius: 4px; 
+            cursor: pointer; 
+            padding: 10px 15px; 
+            font-weight: normal; 
+            white-space: nowrap; 
+            flex-grow: 1; 
+            min-width: calc(50% - 4px); 
+            margin: 0;
+        }
+        .style-label:has(input:checked) { background: #4CAF50; color: #fff; font-weight: bold; }
+        .style-label input { display: none; }
+
+        .bg-select-group, .char-select-group { 
+            display: flex; 
+            gap: 10px; 
+            justify-content: center; 
+            overflow-x: auto; 
+            padding: 10px 8px;
+        }
+        .bg-option, .char-option { cursor: pointer; position: relative; flex-shrink: 0; }
+        .bg-option img, .char-option img { 
+            width: 60px; height: 60px; 
+            object-fit: contain; 
+            background: #777; border-radius: 6px; 
+            border: 3px solid transparent; 
+            display: block;
+            transition: transform 0.1s;
+        }
+        .bg-option input:checked + img, .char-option input:checked + img { 
+            border-color: #4CAF50; 
+            background: rgba(76, 175, 80, 0.3);
+            transform: scale(1.05); 
+        }
+        .bg-option input, .char-option input { display: none; }
+
+        button { 
+            background-color: #4CAF50; 
+            color: white; 
+            padding: 15px; 
+            border: none; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 1.1rem; 
+            font-weight: bold; 
+            margin-top: 15px; 
+            width: 100%; 
+            transition: background-color 0.2s;
+        }
+        button:active { background-color: #3e8e41; }
+
+        input[type="color"] {
+            height: 40px; 
+            width: 100%; 
+            padding: 5px;
+            border-radius: 4px;
+            border: none;
+            background-color: #333;
+        }
+
+        @media (min-width: 768px) {
+            .controls {
+                max-width: 700px;
+                padding: 20px;
+            }
+            .fixed-header {
+                --preview-max-width: 700px; 
+            }
+            .canvas-area {
+                max-height: 50vh;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="fixed-header" id="fixedHeader">
+        <h1>黒板メーカー</h1>
+        <div class="canvas-area">
+            <canvas id="myCanvas" width="800" height="600"></canvas>
+        </div>
+    </div>
+
+    <div class="scrollable-content" id="scrollContent">
+        <div class="controls">
+            
+            <div>
+                <label>プレビューサイズ (縮小表示): <span id="previewSizeVal">100</span>%</label>
+                <input type="range" id="previewSize" min="30" max="100" value="100">
+            </div>
+
+            <div>
+                <label>1. 背景</label>
+                <div class="bg-select-group">
+                    <label class="bg-option"><input type="radio" name="bgSelect" value="bg_logo.jpg" checked><img src="images/bg_logo.jpg" alt="ロゴあり"></label>
+                    <label class="bg-option"><input type="radio" name="bgSelect" value="bg_plain.jpg"><img src="images/bg_plain.jpg" alt="ロゴなし"></label>
+                </div>
+            </div>
+
+            <div>
+                <label>2. キャラ</label>
+                <div class="char-select-group">
+                    <label class="char-option"><input type="radio" name="charSelect" value="1"><img src="images/char1.png" alt="1"></label>
+                    <label class="char-option"><input type="radio" name="charSelect" value="2"><img src="images/char2.png" alt="2"></label>
+                    <label class="char-option"><input type="radio" name="charSelect" value="3"><img src="images/char3.png" alt="3"></label>
+                    <label class="char-option"><input type="radio" name="charSelect" value="4" checked><img src="images/char4.png" alt="4"></label>
+                    <label class="char-option"><input type="radio" name="charSelect" value="5"><img src="images/char5.png" alt="5"></label>
+                </div>
+                <label style="margin-top:10px;">キャラ位置 (左右):</label>
+                <input type="range" id="charPosX" min="-20" max="120" value="85">
+            </div>
+
+            <div>
+                <label>3. 文字入力</label>
+                <textarea id="textInput" placeholder="文字を入力してください"></textarea>
+            </div>
+            
+            <div>
+                <label>文字配置:</label>
+                <div class="align-options">
+                    <label><input type="radio" name="textAlign" value="left"><span>左寄せ</span></label>
+                    <label><input type="radio" name="textAlign" value="center" checked><span>中央</span></label>
+                    <label><input type="radio" name="textAlign" value="right"><span>右寄せ</span></label>
+                </div>
+            </div>
+
+            <div>
+                <label>スタイル (効果):</label>
+                <select id="textEffect" style="margin-bottom:5px;">
+                    <option value="chalk">通常（チョーク風）</option>
+                    <option value="outline">縁取り</option>
+                    <option value="neon">発光（ネオン）</option>
+                    <option value="shadow">影付き</option>
+                </select>
+                <div class="style-options">
+                    <label class="style-label"><input type="checkbox" id="isVertical"> 縦書き</label>
+                    <label class="style-label"><input type="checkbox" id="isBold"> 太字</label>
+                    <label class="style-label"><input type="checkbox" id="isItalic"> 斜体</label>
+                    <label class="style-label"><input type="checkbox" id="isStrike"> 取消線</label>
+                </div>
+            </div>
+
+            <div>
+                <label>文字サイズ: <span id="fontSizeVal">50</span>px</label>
+                <input type="range" id="fontSize" min="10" max="400" value="50">
+            </div>
+            <div><label>文字 横位置 (X):</label><input type="range" id="posX" min="0" max="100" value="50"></div>
+            <div><label>文字 縦位置 (Y):</label><input type="range" id="posY" min="0" max="100" value="50"></div>
+            <div>
+                <label>行間 / 文字間:</label>
+                <input type="range" id="lineHeight" min="-50" max="150" value="0">
+            </div>
+            <div><label>色:</label><input type="color" id="textColor" value="#ffffff"></div>
+
+            <button id="downloadBtn">画像を保存する (JPG)</button>
+            <p style="text-align:center;font-size:0.8rem;color:#aaa;">
+                ※保存できない時は画像の上で「右クリック」＞「名前を付けて画像を保存」<br>
+                （モバイルの場合は画像長押しで「画像を保存」）
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // 固定ヘッダーの基準となる最大幅 (CSSのデフォルトと合わせる)
+        const BASE_MAX_WIDTH = 650; 
+        
+        // レイアウト調整用関数
+        function adjustLayout() {
+            const header = document.getElementById('fixedHeader');
+            const content = document.getElementById('scrollContent');
+            if (header && content) {
+                // ヘッダーの高さを取得して、コンテンツのpadding-topに設定（+20pxの余裕）
+                content.style.paddingTop = (header.offsetHeight + 20) + 'px';
+            }
+        }
+
+        function updatePreviewSize() {
+            const previewSizeSlider = document.getElementById('previewSize');
+            const previewSizeVal = document.getElementById('previewSizeVal');
+            const fixedHeader = document.getElementById('fixedHeader');
+            
+            const sizePercent = parseInt(previewSizeSlider.value);
+            previewSizeVal.innerText = sizePercent;
+            
+            // プレビューサイズ（%）に基づいて新しい最大幅を計算
+            const newMaxWidth = (BASE_MAX_WIDTH * sizePercent) / 100;
+            
+            // CSS変数に新しい最大幅を設定し、プレビューの大きさを変える
+            fixedHeader.style.setProperty('--preview-max-width', `${newMaxWidth}px`);
+            
+            // サイズが変わったので、スクロールエリアの位置を再調整
+            adjustLayout();
+        }
+
+
+        window.onload = function() {
+            // レイアウト初期調整
+            adjustLayout();
+            
+            const canvas = document.getElementById('myCanvas');
+            const ctx = canvas.getContext('2d');
+            
+            const charPosXSlider = document.getElementById('charPosX');
+            const textInput = document.getElementById('textInput');
+            const textEffect = document.getElementById('textEffect');
+            const isVertical = document.getElementById('isVertical');
+            const isBold = document.getElementById('isBold');
+            const isItalic = document.getElementById('isItalic');
+            const isStrike = document.getElementById('isStrike');
+            const fontSize = document.getElementById('fontSize');
+            const posX = document.getElementById('posX');
+            const posY = document.getElementById('posY');
+            const lineHeight = document.getElementById('lineHeight');
+            const textColor = document.getElementById('textColor');
+            const downloadBtn = document.getElementById('downloadBtn');
+            const fontSizeVal = document.getElementById('fontSizeVal');
+            const previewSizeSlider = document.getElementById('previewSize'); // 新しいスライダー
+            
+            const bgRadios = document.querySelectorAll('input[name="bgSelect"]');
+            const charRadios = document.querySelectorAll('input[name="charSelect"]');
+            const alignRadios = document.querySelectorAll('input[name="textAlign"]');
+
+            let uploadedImg = new Image();
+            let charImg = new Image();
+            let bgLoaded = false;
+            let charLoaded = false;
+
+            // 初期値の設定
+            loadBg(document.querySelector('input[name="bgSelect"]:checked').value);
+            loadChar(document.querySelector('input[name="charSelect"]:checked').value);
+
+            // イベントリスナー
+            bgRadios.forEach(radio => {
+                radio.addEventListener('change', function() { loadBg(this.value); });
+            });
+            charRadios.forEach(radio => {
+                radio.addEventListener('change', function() { loadChar(this.value); });
+            });
+
+            const redrawElements = [
+                charPosXSlider, textInput, textEffect, isVertical, isBold, isItalic, isStrike,
+                fontSize, posX, posY, lineHeight, textColor
+            ];
+            redrawElements.forEach(el => el.addEventListener('input', draw));
+            alignRadios.forEach(r => r.addEventListener('change', draw));
+            
+            // プレビューサイズ変更イベントリスナーを追加
+            previewSizeSlider.addEventListener('input', updatePreviewSize);
+
+            downloadBtn.addEventListener('click', () => {
+                try {
+                    // --- 日時ファイル名の生成 ---
+                    const now = new Date();
+                    const timestamp = now.getFullYear() +
+                        String(now.getMonth() + 1).padStart(2, '0') +
+                        String(now.getDate()).padStart(2, '0') + '_' +
+                        String(now.getHours()).padStart(2, '0') +
+                        String(now.getMinutes()).padStart(2, '0') +
+                        String(now.getSeconds()).padStart(2, '0');
+                    const filename = `blackboard_${timestamp}.jpg`;
+
+                    // --- JPGとして生成 ---
+                    // 第二引数の0.9は画質(0.0-1.0)
+                    const imageDataURL = canvas.toDataURL('image/jpeg', 0.9);
+
+                    // ダウンロード処理
+                    const link = document.createElement('a');
+                    link.download = filename;
+                    link.href = imageDataURL;
+                    link.click();
+                    
+                } catch(e) { 
+                    alert("ブラウザのセキュリティ制限により、ボタンからの保存ができません。\n\nお手数ですが、画像の上で「右クリック」＞「名前を付けて画像を保存」を行ってください。\n(JPG形式で保存したい場合は、右クリック保存時のファイル名拡張子を.jpgにしてください)"); 
+                }
+            });
+
+            function loadBg(filename) {
+                bgLoaded = false;
+                uploadedImg = new Image();
+                uploadedImg.onload = function() { 
+                    bgLoaded = true; 
+                    // 画像サイズをそのままキャンバスサイズに設定（比率維持の重要点）
+                    canvas.width = uploadedImg.width; 
+                    canvas.height = uploadedImg.height; 
+                    draw(); 
+                    
+                    // 画像サイズが変わるとヘッダーの高さも変わる可能性があるためレイアウト再調整
+                    setTimeout(adjustLayout, 50); 
+                };
+                uploadedImg.onerror = function() { 
+                    bgLoaded = false; 
+                    canvas.width = 800; 
+                    canvas.height = 600; 
+                    draw(); 
+                    setTimeout(adjustLayout, 50);
+                };
+                uploadedImg.src = `images/${filename}`;
+            }
+
+            function loadChar(val) {
+                charLoaded = false;
+                charImg = new Image();
+                charImg.onload = function() { charLoaded = true; draw(); };
+                charImg.onerror = function() { charLoaded = false; draw(); };
+                charImg.src = `images/char${val}.png`;
+            }
+
+            function draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // 背景
+                if (bgLoaded) { 
+                    ctx.drawImage(uploadedImg, 0, 0, canvas.width, canvas.height); 
+                } else { 
+                    ctx.fillStyle = "#2b452b"; 
+                    ctx.fillRect(0, 0, canvas.width, canvas.height); 
+                }
+
+                // キャラクター
+                if (charLoaded) {
+                    const scale = canvas.height * 0.6;
+                    const w = charImg.width * (scale / charImg.height);
+                    const charPosPercent = parseInt(charPosXSlider.value) / 100;
+                    const x = (canvas.width * charPosPercent) - (w / 2);
+                    const y = canvas.height - scale - 20;
+
+                    ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 10;
+                    const charCenterX = x + w / 2;
+                    const canvasCenterX = canvas.width / 2;
+
+                    if (charCenterX < canvasCenterX) {
+                        ctx.save();
+                        ctx.translate(x + w, y);
+                        ctx.scale(-1, 1);
+                        ctx.drawImage(charImg, 0, 0, w, scale);
+                        ctx.restore();
+                    } else {
+                        ctx.drawImage(charImg, x, y, w, scale);
+                    }
+                    ctx.shadowColor = "transparent"; ctx.shadowBlur = 0;
+                }
+
+                // 文字
+                drawText();
+            }
+
+            function drawText() {
+                const text = textInput.value;
+                const size = parseInt(fontSize.value);
+                fontSizeVal.innerText = size;
+                const color = textColor.value;
+                const align = document.querySelector('input[name="textAlign"]:checked').value;
+                const vert = isVertical.checked;
+                
+                let fontStyle = "";
+                if (isItalic.checked) fontStyle += "italic ";
+                if (isBold.checked) fontStyle += "bold ";
+                ctx.font = `${fontStyle}${size}px 'Yomogi', sans-serif`;
+                ctx.textBaseline = "middle";
+
+                const lines = text.split('\n');
+                const xPct = parseInt(posX.value) / 100;
+                const yPct = parseInt(posY.value) / 100;
+                const lh = parseInt(lineHeight.value) * 0.02; 
+
+                if (vert) { drawVertical(lines, size, xPct, yPct, lh, align, color); }
+                else { drawHorizontal(lines, size, xPct, yPct, lh, align, color); }
+            }
+
+            function drawVertical(lines, size, xPct, yPct, lh, align, color) {
+                ctx.textAlign = "center";
+                const lineSpacing = size * (1 + lh);
+                const totalW = lines.length * lineSpacing;
+                const startX = (canvas.width * xPct) + (totalW / 2) - (lineSpacing / 2);
+                const centerY = canvas.height * yPct;
+
+                lines.forEach((line, i) => {
+                    const cx = startX - (i * lineSpacing);
+                    let startY = centerY - (line.length * size) / 2 + (size / 2);
+                    
+                    if(align === 'left') startY = centerY - 150; 
+                    if(align === 'right') startY = centerY + 150 - (line.length * size); 
+
+                    for(let j=0; j<line.length; j++) {
+                        const char = line[j];
+                        const cy = startY + (j * size);
+                        const rotateChars = ['ー','-','−','…','(',')','[',']','「','」','（','）','～','〜'];
+                        
+                        if(rotateChars.includes(char)) {
+                            ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.PI/2); drawChar(char, 0, 0, size, color); ctx.restore();
+                        } else {
+                            let ox=0, oy=0; if(['。','、'].includes(char)) { ox=size*0.3; oy=-size*0.3; }
+                            drawChar(char, cx+ox, cy+oy, size, color);
+                        }
+                        if(isStrike.checked) {
+                            ctx.beginPath(); ctx.moveTo(cx, cy-size/2); ctx.lineTo(cx, cy+size/2);
+                            ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+                        }
+                    }
+                });
+            }
+
+            function drawHorizontal(lines, size, xPct, yPct, lh, align, color) {
+                ctx.textAlign = align;
+                const lineH = size * (1 + lh);
+                const startX = canvas.width * xPct;
+                const startY = canvas.height * yPct - ((lines.length - 1) * lineH) / 2;
+
+                lines.forEach((line, i) => {
+                    const cy = startY + (i * lineH);
+                    drawChar(line, startX, cy, size, color, true);
+                    if(isStrike.checked) {
+                        const width = ctx.measureText(line).width;
+                        let x1 = startX;
+                        if(align === 'center') x1 -= width/2; if(align === 'right') x1 -= width;
+                        ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x1+width, cy);
+                        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+                    }
+                });
+            }
+
+            function drawChar(txt, x, y, size, color, isStroke=false) {
+                const eff = textEffect.value;
+                ctx.shadowBlur = 0;
+                if(eff === 'chalk') {
+                    ctx.fillStyle = color; ctx.shadowColor="rgba(255,255,255,0.3)"; ctx.shadowBlur=2; ctx.fillText(txt, x, y);
+                } else if(eff === 'outline') {
+                    ctx.strokeStyle="#111"; ctx.lineWidth=size/8; ctx.lineJoin="round";
+                    if(isStroke) ctx.strokeText(txt, x, y); else ctx.strokeText(txt, x, y);
+                    ctx.fillStyle=color; ctx.fillText(txt, x, y);
+                } else if(eff === 'neon') {
+                    ctx.shadowColor=color; ctx.shadowBlur=15; ctx.fillStyle="#fff"; ctx.fillText(txt, x, y); ctx.fillText(txt, x, y);
+                } else if(eff === 'shadow') {
+                    ctx.shadowColor="rgba(0,0,0,0.8)"; ctx.shadowBlur=4; ctx.shadowOffsetX=4; ctx.shadowOffsetY=4; ctx.fillStyle=color; ctx.fillText(txt, x, y); ctx.shadowOffsetX=0; ctx.shadowOffsetY=0;
+                }
+            }
+            
+            // ウィンドウサイズ変更時にレイアウトを再計算して描画
+            window.addEventListener('resize', () => {
+                adjustLayout();
+                draw();
+            });
+            
+            // 初回調整
+            updatePreviewSize();
+            draw();
+        };
+    </script>
+</body>
+</html>
